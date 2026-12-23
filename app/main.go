@@ -9,6 +9,8 @@ import (
 	"os"
 	"time"
 
+	managerapi "distributed-kv/api/manager_api"
+	nodeapi "distributed-kv/api/node_api"
 	"distributed-kv/clustermanager"
 	"distributed-kv/consensus"
 	appRpc "distributed-kv/rpc"
@@ -56,6 +58,10 @@ func ManagerMain() {
 	// start the cluster manager and its RPC server
 	manager := Managerstart(clusterConfig)
 
+	if err := configureTransportSecurity(clusterConfig, manager); err != nil {
+		log.Fatalf("Failed to configure transport security: %v", err)
+	}
+
 	// start the manager's HTTP API server
 	startManagerAPI(httpAddress, manager)
 
@@ -64,7 +70,11 @@ func ManagerMain() {
 }
 
 func NodeMain() {
-	id, address, HTTPaddress, pprofServer, configFile, useDB := parseNodeArgs()
+	id, address, HTTPaddress, pprofServer, configFile, useDB, config := parseNodeArgs()
+
+	if err := configureTransportSecurity(config, nil); err != nil {
+		log.Fatalf("Failed to configure transport security: %v", err)
+	}
 
 	// start the Raft
 	raftconsensus := Nodestart(id, address, pprofServer, HTTPaddress, configFile, useDB)
@@ -88,6 +98,19 @@ type Config struct {
 		HTTPAddr  string `json:"httpAddr"`
 		PProfAddr string `json:"pprofAddr"`
 	} `json:"manager"`
+
+	Security struct {
+		RPCTLS  TLSSettings `json:"rpcTLS"`
+		HTTPTLS TLSSettings `json:"httpTLS"`
+	} `json:"security"`
+}
+
+type TLSSettings struct {
+	Enabled            bool   `json:"enabled"`
+	CertFile           string `json:"certFile"`
+	KeyFile            string `json:"keyFile"`
+	CAFile             string `json:"caFile"`
+	InsecureSkipVerify bool   `json:"insecureSkipVerify"`
 }
 
 var ErrorMsg = "Failed to parse config file: %v"
@@ -111,7 +134,7 @@ func parseManagerArgs() (string, Config) {
 	return config.ManagerAddress.HTTPAddr, config
 }
 
-func parseNodeArgs() (int, string, string, string, string, bool) {
+func parseNodeArgs() (int, string, string, string, string, bool, Config) {
 	// Command-line flags for standalone mode
 	idPtr := flag.Int("id", 0, "Node ID")
 	configPtr := flag.String("config", "cluster.json", "Path to config file (used as fallback if flags not provided)")
@@ -150,8 +173,44 @@ func parseNodeArgs() (int, string, string, string, string, bool) {
 		log.Fatalf("Address for node %d is empty", *idPtr)
 	}
 
-	return *idPtr, address, httpAddress, pprofServer, *configPtr, *dbPtr
+	return *idPtr, address, httpAddress, pprofServer, *configPtr, *dbPtr, config
 	// Return: id, rpcAddr, httpAddr, pprofAddr, configFile, useDB
+}
+
+func configureTransportSecurity(config Config, manager *clustermanager.Manager) error {
+	if err := appRpc.ConfigureTLS(
+		config.Security.RPCTLS.Enabled,
+		config.Security.RPCTLS.CertFile,
+		config.Security.RPCTLS.KeyFile,
+		config.Security.RPCTLS.CAFile,
+		config.Security.RPCTLS.InsecureSkipVerify,
+	); err != nil {
+		return err
+	}
+
+	if manager != nil {
+		if err := manager.ConfigureTLS(
+			config.Security.HTTPTLS.Enabled,
+			config.Security.HTTPTLS.CAFile,
+			config.Security.HTTPTLS.InsecureSkipVerify,
+		); err != nil {
+			return err
+		}
+	}
+
+	nodeapi.ConfigureTLS(
+		config.Security.HTTPTLS.Enabled,
+		config.Security.HTTPTLS.CertFile,
+		config.Security.HTTPTLS.KeyFile,
+	)
+
+	managerapi.ConfigureTLS(
+		config.Security.HTTPTLS.Enabled,
+		config.Security.HTTPTLS.CertFile,
+		config.Security.HTTPTLS.KeyFile,
+	)
+
+	return nil
 }
 
 func Nodestart(id int, address string, pprofServer string, apiHTTPAddress string, configFile string, useDB bool) *consensus.RaftConsensus {

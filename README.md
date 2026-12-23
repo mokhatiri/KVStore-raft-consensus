@@ -76,7 +76,6 @@ This project implements a production-ready distributed KV store where:
 ### In Progress / Planned
 
 - **Security**
-  - TLS encryption for RPC and HTTP
   - Authentication and authorization
   - Rate limiting
 
@@ -234,6 +233,39 @@ remove-server <id>    # Remove a node from cluster
 status                # Show cluster status
 help                  # Show available commands
 ```
+
+## TLS Configuration
+
+TLS for both RPC and HTTP is supported through the `security` section in the cluster config file.
+
+Example:
+
+```json
+{
+  "security": {
+    "rpcTLS": {
+      "enabled": true,
+      "certFile": "certs/server.crt",
+      "keyFile": "certs/server.key",
+      "caFile": "certs/ca.crt",
+      "insecureSkipVerify": false
+    },
+    "httpTLS": {
+      "enabled": true,
+      "certFile": "certs/server.crt",
+      "keyFile": "certs/server.key",
+      "caFile": "certs/ca.crt",
+      "insecureSkipVerify": false
+    }
+  }
+}
+```
+
+Notes:
+
+- Keep `enabled: false` for local development if you do not have certs yet.
+- When HTTP TLS is enabled, manager-to-node health checks use HTTPS automatically.
+- For production, use `insecureSkipVerify: false` with a valid CA and certificates.
 
 ## API Reference
 

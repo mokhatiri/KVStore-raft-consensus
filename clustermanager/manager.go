@@ -1,10 +1,13 @@
 package clustermanager
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"distributed-kv/types"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 )
@@ -12,6 +15,8 @@ import (
 type Manager struct {
 	LogBuffer    *types.LogBuffer
 	clusterState *types.ClusterState
+	httpClient   *http.Client
+	nodeScheme   string
 
 	mu sync.RWMutex
 }
@@ -20,7 +25,49 @@ func NewManager() *Manager {
 	return &Manager{
 		LogBuffer:    types.NewLogBuffer(1000),
 		clusterState: &types.ClusterState{Nodes: make(map[int]*types.NodeState)},
+		httpClient: &http.Client{
+			Timeout: 2 * time.Second,
+		},
+		nodeScheme: "http",
 	}
+}
+
+// ConfigureTLS controls how manager talks to node HTTP endpoints for health/state checks.
+func (m *Manager) ConfigureTLS(enabled bool, caFile string, insecureSkipVerify bool) error {
+	if !enabled {
+		m.nodeScheme = "http"
+		m.httpClient = &http.Client{Timeout: 2 * time.Second}
+		return nil
+	}
+
+	tlsConfig := &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: insecureSkipVerify,
+	}
+
+	if caFile != "" {
+		caPem, err := os.ReadFile(caFile)
+		if err != nil {
+			return fmt.Errorf("failed to read HTTP TLS CA file: %w", err)
+		}
+
+		caPool := x509.NewCertPool()
+		if !caPool.AppendCertsFromPEM(caPem) {
+			return fmt.Errorf("failed to parse HTTP TLS CA file")
+		}
+
+		tlsConfig.RootCAs = caPool
+	}
+
+	m.nodeScheme = "https"
+	m.httpClient = &http.Client{
+		Timeout: 2 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: tlsConfig,
+		},
+	}
+
+	return nil
 }
 
 // register a node in the cluster
@@ -102,8 +149,8 @@ func (m *Manager) checkNodeHealth() {
 func (m *Manager) fetchNodeState(node *types.NodeState) error {
 	start := time.Now()
 
-	url := fmt.Sprintf("http://%s/state", node.HTTPAddress)
-	resp, err := http.Get(url)
+	url := fmt.Sprintf("%s://%s/state", m.nodeScheme, node.HTTPAddress)
+	resp, err := m.httpClient.Get(url)
 	if err != nil {
 		node.IsAlive = false
 		return err

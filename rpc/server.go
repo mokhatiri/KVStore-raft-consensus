@@ -2,8 +2,12 @@
 package rpc
 
 import (
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
 	"net"
 	"net/rpc"
+	"os"
 
 	"distributed-kv/types"
 )
@@ -33,6 +37,60 @@ Node B → Network (RPC response) → Node A
 type RaftServer struct {
 	consensus types.ConsensusModule
 	nodeID    int
+}
+
+var rpcTLSEnabled bool
+var rpcServerTLSConfig *tls.Config
+var rpcClientTLSConfig *tls.Config
+
+// ConfigureTLS enables or disables TLS for both RPC server and client traffic.
+func ConfigureTLS(enabled bool, certFile string, keyFile string, caFile string, insecureSkipVerify bool) error {
+	rpcTLSEnabled = enabled
+	rpcServerTLSConfig = nil
+	rpcClientTLSConfig = nil
+
+	if !enabled {
+		return nil
+	}
+
+	if certFile == "" || keyFile == "" {
+		return fmt.Errorf("RPC TLS enabled but certFile/keyFile is missing")
+	}
+
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return fmt.Errorf("failed to load RPC TLS certificate: %w", err)
+	}
+
+	serverCfg := &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{cert},
+	}
+
+	clientCfg := &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: insecureSkipVerify,
+	}
+
+	if caFile != "" {
+		caPem, err := os.ReadFile(caFile)
+		if err != nil {
+			return fmt.Errorf("failed to read RPC TLS CA file: %w", err)
+		}
+
+		caPool := x509.NewCertPool()
+		if !caPool.AppendCertsFromPEM(caPem) {
+			return fmt.Errorf("failed to parse RPC TLS CA file")
+		}
+
+		serverCfg.ClientCAs = caPool
+		clientCfg.RootCAs = caPool
+	}
+
+	rpcServerTLSConfig = serverCfg
+	rpcClientTLSConfig = clientCfg
+
+	return nil
 }
 
 func NewRaftServer(consensus types.ConsensusModule, nodeID int) *RaftServer {
@@ -92,6 +150,13 @@ func StartServer(consensus types.ConsensusModule, address string) error {
 	listener, err := net.Listen("tcp", address) // listening on the given address
 	if err != nil {
 		return err
+	}
+
+	if rpcTLSEnabled {
+		if rpcServerTLSConfig == nil {
+			return fmt.Errorf("RPC TLS is enabled but server TLS config is nil")
+		}
+		listener = tls.NewListener(listener, rpcServerTLSConfig)
 	}
 
 	// Accept incoming connections in goroutine

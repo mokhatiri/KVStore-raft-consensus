@@ -1,3 +1,7 @@
 potentiel.md
 Jenkinsfile
 state
+.vscode/settings.json
+# TLS keys and certificates
+certs/
+*.key

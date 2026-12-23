@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/rpc"
@@ -9,10 +10,23 @@ import (
 	"distributed-kv/types"
 )
 
+func dialRPC(address string, timeout time.Duration) (net.Conn, error) {
+	if !rpcTLSEnabled {
+		return net.DialTimeout("tcp", address, timeout)
+	}
+
+	if rpcClientTLSConfig == nil {
+		return nil, fmt.Errorf("RPC TLS is enabled but client TLS config is nil")
+	}
+
+	dialer := &net.Dialer{Timeout: timeout}
+	return tls.DialWithDialer(dialer, "tcp", address, rpcClientTLSConfig)
+}
+
 func SendRequestVote(address string, term int, candidateId int, lastLogIndex int, lastLogTerm int) (succ bool, new_term int, err error) {
 
 	// connect to the RPC server with timeout
-	conn, err := net.DialTimeout("tcp", address, 1*time.Second)
+	conn, err := dialRPC(address, 1*time.Second)
 	if err != nil {
 		return false, 0, err
 	}
@@ -52,7 +66,7 @@ func SendRequestVote(address string, term int, candidateId int, lastLogIndex int
 func SendAppendEntries(address string, term int, leaderId int, prevLogIndex int, prevLogTerm int, leaderCommit int, entries []types.LogEntry) (success bool, new_term int, err error) {
 
 	// connect to the RPC server with timeout
-	conn, err := net.DialTimeout("tcp", address, 1*time.Second)
+	conn, err := dialRPC(address, 1*time.Second)
 	if err != nil {
 		return false, 0, fmt.Errorf("RPC connection failed")
 	}
@@ -94,7 +108,7 @@ func SendAppendEntries(address string, term int, leaderId int, prevLogIndex int,
 // SendInstallSnapshot sends a snapshot to a follower that is too far behind
 func SendInstallSnapshot(address string, term int, leaderId int, lastIncludedIndex int, lastIncludedTerm int, data map[string]any) (replyTerm int, err error) {
 
-	conn, err := net.DialTimeout("tcp", address, 2*time.Second)
+	conn, err := dialRPC(address, 2*time.Second)
 	if err != nil {
 		return 0, fmt.Errorf("RPC connection failed")
 	}

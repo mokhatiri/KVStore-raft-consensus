@@ -7,5 +7,21 @@
   "manager": {
     "httpAddr": "0.0.0.0:8080",
     "pprofAddr": "0.0.0.0:6060"
+  },
+  "security": {
+    "rpcTLS": {
+      "enabled": false,
+      "certFile": "",
+      "keyFile": "",
+      "caFile": "",
+      "insecureSkipVerify": false
+    },
+    "httpTLS": {
+      "enabled": false,
+      "certFile": "",
+      "keyFile": "",
+      "caFile": "",
+      "insecureSkipVerify": false
+    }
   }
 }

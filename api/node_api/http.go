@@ -55,14 +55,38 @@ type NodeServer struct {
 	addr        string
 	http_server *http.Server
 	logBuffer   *types.LogBuffer
+	tlsEnabled  bool
+	tlsCertFile string
+	tlsKeyFile  string
+}
+
+var nodeAPITLSEnabled bool
+var nodeAPITLSCertFile string
+var nodeAPITLSKeyFile string
+
+// ConfigureTLS sets global TLS defaults for new node API servers.
+func ConfigureTLS(enabled bool, certFile string, keyFile string) {
+	nodeAPITLSEnabled = enabled
+	nodeAPITLSCertFile = certFile
+	nodeAPITLSKeyFile = keyFile
 }
 
 func NewNodeServer(consensus types.ConsensusModule, addr string, logBuffer *types.LogBuffer) *NodeServer {
 	return &NodeServer{
-		consensus: consensus,
-		addr:      addr,
-		logBuffer: logBuffer,
+		consensus:   consensus,
+		addr:        addr,
+		logBuffer:   logBuffer,
+		tlsEnabled:  nodeAPITLSEnabled,
+		tlsCertFile: nodeAPITLSCertFile,
+		tlsKeyFile:  nodeAPITLSKeyFile,
 	}
+}
+
+// ConfigureTLS enables TLS for the node HTTP API listener.
+func (s *NodeServer) ConfigureTLS(enabled bool, certFile string, keyFile string) {
+	s.tlsEnabled = enabled
+	s.tlsCertFile = certFile
+	s.tlsKeyFile = keyFile
 }
 
 func (s *NodeServer) Start() {
@@ -78,7 +102,14 @@ func (s *NodeServer) Start() {
 	s.http_server.Handler = mux
 
 	go func() {
-		if err := s.http_server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		var err error
+		if s.tlsEnabled {
+			err = s.http_server.ListenAndServeTLS(s.tlsCertFile, s.tlsKeyFile)
+		} else {
+			err = s.http_server.ListenAndServe()
+		}
+
+		if err != nil && err != http.ErrServerClosed {
 			s.logBuffer.AddLog("ERROR", fmt.Sprintf(healthCheckErr, err))
 		}
 	}()
