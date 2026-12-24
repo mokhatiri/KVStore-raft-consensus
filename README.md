@@ -4,7 +4,7 @@ A distributed key-value store implementation using the **Raft consensus algorith
 
 ## Overview
 
-This project implements a production-ready distributed KV store where:
+This project implements a distributed KV store, tested against crashes, where:
 
 - **Strong Consistency**: All writes go through the Raft consensus protocol
 - **Fault Tolerance**: Cluster survives up to (N-1)/2 node failures
